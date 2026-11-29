@@ -3,31 +3,42 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>演習チェック</title>
+<title>Python演習チェック</title>
 <style>
-  body { margin: 0; font-family: system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif; background: #f3f3f3; color: #222; line-height: 1.5; }
+  body { margin: 0; font-family: system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif; background: #f3f3f3; color: #222; line-height: 1.6; }
   header { background: #fff; border-bottom: 1px solid #ddd; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 1; }
   header h1 { font-size: 17px; margin: 0; }
-  main { max-width: 640px; margin: 0 auto; padding: 16px; }
+  main { max-width: 680px; margin: 0 auto; padding: 16px; }
   .card { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
-  h2 { font-size: 18px; margin: 0 0 6px; }
+  h2 { font-size: 18px; margin: 0 0 4px; }
+  .desc { margin: 0 0 8px; }
   .time { font-size: 14px; color: #555; margin-bottom: 10px; }
   .time b { color: #222; }
   .time .over { color: #c62828; }
+  code, pre { font-family: ui-monospace, Menlo, Consolas, monospace; }
+  code { background: #eef1f4; border-radius: 4px; padding: 1px 5px; font-size: 0.92em; }
+  .out-label { font-size: 13px; color: #555; margin: 10px 0 4px; }
+  pre.out { background: #1e1e1e; color: #e6e6e6; border-radius: 6px; padding: 10px 12px; margin: 0 0 12px; font-size: 14px; overflow-x: auto; }
   ul.steps { list-style: none; padding: 0; margin: 0 0 12px; }
   .steps li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid #eee; }
-  .steps label { flex: 1; display: flex; gap: 10px; align-items: center; }
-  .steps input { width: 20px; height: 20px; flex-shrink: 0; }
+  .steps label { flex: 1; display: flex; gap: 10px; align-items: flex-start; }
+  .steps input { width: 20px; height: 20px; flex-shrink: 0; margin-top: 3px; }
   button { font: inherit; border-radius: 6px; border: 1px solid #999; background: #fff; padding: 6px 12px; cursor: pointer; }
   button.stuck { font-size: 13px; border-color: #e08a00; color: #a65f00; white-space: nowrap; }
   button.main { width: 100%; padding: 12px; background: #2e7d32; border: none; color: #fff; font-size: 16px; }
-  button.main:disabled { background: #999; }
+  button.main:disabled, button.send:disabled { background: #999; }
+  button.send { background: #e08a00; border: none; color: #fff; }
+  .stuckbox { background: #fff7ec; border: 1px solid #f0c890; border-radius: 6px; padding: 12px; margin-bottom: 12px; }
+  .stuckbox .row { display: flex; gap: 8px; margin-top: 8px; }
+  .stuckbox textarea { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
   .status { margin-top: 8px; font-size: 14px; }
   .status.sent { color: #2e7d32; }
+  .status.wait { color: #a65f00; }
   .status.err { color: #c62828; }
+  .status button { font-size: 13px; margin-left: 6px; }
   .q { font-weight: bold; margin: 14px 0 6px; }
-  .choices label { display: block; padding: 6px 0; }
-  textarea, input[type=text], input[type=date] { font: inherit; width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #bbb; border-radius: 6px; }
+  .choices label { display: block; padding: 5px 0; }
+  textarea, input[type=text], input[type=date], select { font: inherit; width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #bbb; border-radius: 6px; background: #fff; }
   #login { max-width: 360px; margin: 60px auto; }
   #netMsg { color: #c62828; font-size: 14px; }
 </style>
@@ -36,14 +47,15 @@
 
 <div id="login" class="card">
   <h2>学籍番号を入れてください</h2>
-  <input type="text" id="sidInput" inputmode="text" autocomplete="off">
+  <p></p>
+  <input type="text" id="sidInput" autocomplete="off">
   <p id="loginMsg" class="status err"></p>
   <button class="main" onclick="startApp()">はじめる</button>
 </div>
 
 <div id="app" hidden>
   <header>
-    <h1>演習チェック</h1>
+    <h1>Python演習チェック</h1>
     <div><span id="who"></span> <button onclick="changeId()">変更</button></div>
   </header>
   <main>
@@ -59,6 +71,8 @@
         <label><input type="radio" name="level" value="少しわからない"> 少しわからない</label>
         <label><input type="radio" name="level" value="わからない"> わからない</label>
       </div>
+      <p class="q">一番むずかしかった演習</p>
+      <select id="hard"><option value="">選んでください</option></select>
       <p class="q">気づいたこと・わからなかったこと</p>
       <textarea id="comment" rows="4"></textarea>
       <p class="q">中間レポートはいつまでにやりますか</p>
@@ -71,7 +85,7 @@
 </div>
 
 <script>
-// ↓ GASを「ウェブアプリ」でデプロイしたときのURLを貼る
+// ↓ GASを「ウェブアプリ」でデプロイしたときのURLを貼る（/exec で終わるもの）
 const GAS_URL = 'https://script.google.com/macros/s/AKfycbzkN5ExCbwYAaI-QG-Ut7xykCjzv5ijysG9H3xh6exCDM3xx9ZLH3tSHw-R_3iYMggW5g/exec';
 
 let sid = load('sid') || '';
@@ -79,11 +93,13 @@ let exercises = [];
 let signature = '';
 let checks = JSON.parse(load('checks') || '{}');
 let mine = JSON.parse(load('mine') || '{}');
+const stuckStep = {};
 
 function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function save(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function fmt(s) { return esc(s).replace(/`([^`]+)`/g, '<code>$1</code>'); }
 function hm(t) { const d = new Date(t); return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); }
 function mins(ms) { return Math.max(0, Math.floor(ms / 60000)); }
 
@@ -113,8 +129,8 @@ async function refresh() {
     const r = await fetch(GAS_URL + '?action=config');
     const d = await r.json();
     exercises = d.exercises || [];
-    const sig = JSON.stringify(exercises.map(e => [e.no, e.name, e.steps, e.startedAt]));
-    if (sig !== signature) { signature = sig; renderCards(); }
+    const sig = JSON.stringify(exercises.map(e => [e.no, e.name, e.steps, e.startedAt, e.desc, e.output]));
+    if (sig !== signature) { signature = sig; renderCards(); fillHardSelect(); }
     updateTimes();
     $('netMsg').textContent = '';
   } catch (e) {
@@ -130,15 +146,26 @@ function renderCards() {
   box.innerHTML = exercises.map(ex => `
     <section class="card">
       <h2>演習${ex.no}　${esc(ex.name)}</h2>
+      ${ex.desc ? `<p class="desc">${fmt(ex.desc)}</p>` : ''}
       <div class="time" id="time-${ex.no}"></div>
+      ${ex.output ? `<div class="out-label">こう表示されればOK</div><pre class="out">${esc(ex.output)}</pre>` : ''}
       <ul class="steps">
         ${ex.steps.map((s, i) => `
           <li>
-            <label><input type="checkbox" data-k="${checkKey(ex.no, i)}" ${checks[checkKey(ex.no, i)] ? 'checked' : ''}>${i + 1}. ${esc(s)}</label>
-            <button class="stuck" onclick="send(${ex.no}, '止まった', ${i + 1}, this)">ここで止まった</button>
+            <label><input type="checkbox" data-k="${checkKey(ex.no, i)}" ${checks[checkKey(ex.no, i)] ? 'checked' : ''}><span>${i + 1}. ${fmt(s)}</span></label>
+            <button class="stuck" onclick="openStuck(${ex.no}, ${i + 1})">ここで止まった</button>
           </li>`).join('')}
       </ul>
-      <button class="main" onclick="send(${ex.no}, 'できた', '', this)">できた</button>
+      <div class="stuckbox" id="sb-${ex.no}" hidden>
+        <b>ステップ<span id="sbn-${ex.no}"></span>で止まった</b>
+        <p style="margin:4px 0 6px;font-size:14px">エラーが出ていたら、赤い文字をそのまま貼ってください（なくてもOK）</p>
+        <textarea id="sbm-${ex.no}" rows="4"></textarea>
+        <div class="row">
+          <button class="send" onclick="sendStuck(${ex.no}, this)">先生に送る</button>
+          <button onclick="closeStuck(${ex.no})">やめる</button>
+        </div>
+      </div>
+      <button class="main" onclick="send(${ex.no}, 'できた', '', '', this)">できた</button>
       <div class="status" id="st-${ex.no}"></div>
     </section>`).join('');
 
@@ -146,6 +173,15 @@ function renderCards() {
     cb.addEventListener('change', () => { checks[cb.dataset.k] = cb.checked; save('checks', JSON.stringify(checks)); });
   });
   exercises.forEach(ex => showStatus(ex.no));
+}
+
+function fillHardSelect() {
+  const sel = $('hard');
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">選んでください</option>' +
+    exercises.map(e => `<option value="演習${e.no} ${esc(e.name)}">演習${e.no} ${esc(e.name)}</option>`).join('') +
+    '<option value="特になし">特になし</option>';
+  sel.value = cur;
 }
 
 function updateTimes() {
@@ -174,22 +210,38 @@ function updateTimes() {
   });
 }
 
+// ----- 止まった -----
+function openStuck(no, step) {
+  stuckStep[no] = step;
+  $('sbn-' + no).textContent = step;
+  $('sb-' + no).hidden = false;
+  $('sbm-' + no).focus();
+}
+function closeStuck(no) { $('sb-' + no).hidden = true; }
+async function sendStuck(no, btn) {
+  const ok = await send(no, '止まった', stuckStep[no], $('sbm-' + no).value, btn);
+  if (ok) { $('sbm-' + no).value = ''; closeStuck(no); }
+}
+
 // ----- 送信 -----
-async function send(no, status, step, btn) {
+async function send(no, status, step, memo, btn) {
   const el = $('st-' + no);
   el.className = 'status'; el.textContent = '送信中…';
-  btn.disabled = true;
+  if (btn) btn.disabled = true;
+  let ok = false;
   try {
-    const r = await post({ type: 'progress', id: sid, ex: no, status: status, step: step });
+    const r = await post({ type: 'progress', id: sid, ex: no, status: status, step: step, memo: memo });
     if (!r.ok) throw new Error(r.error);
     mine[sid + '-' + no] = { status: status, step: step, t: Date.now() };
     save('mine', JSON.stringify(mine));
     showStatus(no);
     refresh();
+    ok = true;
   } catch (e) {
     el.className = 'status err'; el.textContent = '送信できませんでした。もう一度押してください。';
   }
-  btn.disabled = false;
+  if (btn) btn.disabled = false;
+  return ok;
 }
 
 function showStatus(no) {
@@ -198,10 +250,17 @@ function showStatus(no) {
   const m = mine[sid + '-' + no];
   const ex = exercises.find(e => e.no === no);
   if (!m || (ex && ex.startedAt && m.t < ex.startedAt)) { el.textContent = ''; return; }
-  el.className = 'status sent';
-  el.textContent = m.status === 'できた'
-    ? `「できた」を送りました（${hm(m.t)}）`
-    : `「ステップ${m.step}で止まった」を送りました（${hm(m.t)}）。先生が来るまで待っていてください。`;
+  if (m.status === 'できた') {
+    el.className = 'status sent';
+    el.textContent = `「できた」を送りました（${hm(m.t)}）`;
+  } else if (m.status === '止まった') {
+    el.className = 'status wait';
+    el.innerHTML = `ステップ${m.step}で止まっていることを送りました（${hm(m.t)}）。先生が来るまで待つか、自分で解決できたら押してください。`
+      + `<button onclick="send(${no}, '再開', '', '', this)">解決した</button>`;
+  } else {
+    el.className = 'status sent';
+    el.textContent = `作業を再開しました（${hm(m.t)}）`;
+  }
 }
 
 async function sendSurvey() {
@@ -210,7 +269,10 @@ async function sendSurvey() {
   $('svBtn').disabled = true;
   $('svMsg').className = 'status'; $('svMsg').textContent = '送信中…';
   try {
-    const r = await post({ type: 'survey', id: sid, level: level, comment: $('comment').value, reportDate: $('reportDate').value });
+    const r = await post({
+      type: 'survey', id: sid, level: level, hard: $('hard').value,
+      comment: $('comment').value, reportDate: $('reportDate').value
+    });
     if (!r.ok) throw new Error(r.error);
     $('svMsg').className = 'status sent'; $('svMsg').textContent = '送信しました。ありがとうございました。';
   } catch (e) {
