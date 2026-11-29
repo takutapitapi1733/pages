@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>演習チェック</title>
+<style>
+  body { margin: 0; font-family: system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif; background: #f3f3f3; color: #222; line-height: 1.5; }
+  header { background: #fff; border-bottom: 1px solid #ddd; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 1; }
+  header h1 { font-size: 17px; margin: 0; }
+  main { max-width: 640px; margin: 0 auto; padding: 16px; }
+  .card { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  h2 { font-size: 18px; margin: 0 0 6px; }
+  .time { font-size: 14px; color: #555; margin-bottom: 10px; }
+  .time b { color: #222; }
+  .time .over { color: #c62828; }
+  ul.steps { list-style: none; padding: 0; margin: 0 0 12px; }
+  .steps li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid #eee; }
+  .steps label { flex: 1; display: flex; gap: 10px; align-items: center; }
+  .steps input { width: 20px; height: 20px; flex-shrink: 0; }
+  button { font: inherit; border-radius: 6px; border: 1px solid #999; background: #fff; padding: 6px 12px; cursor: pointer; }
+  button.stuck { font-size: 13px; border-color: #e08a00; color: #a65f00; white-space: nowrap; }
+  button.main { width: 100%; padding: 12px; background: #2e7d32; border: none; color: #fff; font-size: 16px; }
+  button.main:disabled { background: #999; }
+  .status { margin-top: 8px; font-size: 14px; }
+  .status.sent { color: #2e7d32; }
+  .status.err { color: #c62828; }
+  .q { font-weight: bold; margin: 14px 0 6px; }
+  .choices label { display: block; padding: 6px 0; }
+  textarea, input[type=text], input[type=date] { font: inherit; width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #bbb; border-radius: 6px; }
+  #login { max-width: 360px; margin: 60px auto; }
+  #netMsg { color: #c62828; font-size: 14px; }
+</style>
+</head>
+<body>
+
+<div id="login" class="card">
+  <h2>学籍番号を入れてください</h2>
+  <input type="text" id="sidInput" inputmode="text" autocomplete="off">
+  <p id="loginMsg" class="status err"></p>
+  <button class="main" onclick="startApp()">はじめる</button>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <h1>演習チェック</h1>
+    <div><span id="who"></span> <button onclick="changeId()">変更</button></div>
+  </header>
+  <main>
+    <p id="netMsg"></p>
+    <div id="exercises"></div>
+
+    <section class="card">
+      <h2>ふりかえり</h2>
+      <p class="q">今日の演習はわかりましたか</p>
+      <div class="choices">
+        <label><input type="radio" name="level" value="よくわかった"> よくわかった</label>
+        <label><input type="radio" name="level" value="だいたいわかった"> だいたいわかった</label>
+        <label><input type="radio" name="level" value="少しわからない"> 少しわからない</label>
+        <label><input type="radio" name="level" value="わからない"> わからない</label>
+      </div>
+      <p class="q">気づいたこと・わからなかったこと</p>
+      <textarea id="comment" rows="4"></textarea>
+      <p class="q">中間レポートはいつまでにやりますか</p>
+      <input type="date" id="reportDate">
+      <p></p>
+      <button class="main" id="svBtn" onclick="sendSurvey()">送信する</button>
+      <div class="status" id="svMsg"></div>
+    </section>
+  </main>
+</div>
+
+<script>
+// ↓ GASを「ウェブアプリ」でデプロイしたときのURLを貼る
+const GAS_URL = 'ここにGASのURLを貼る';
+
+let sid = load('sid') || '';
+let exercises = [];
+let signature = '';
+let checks = JSON.parse(load('checks') || '{}');
+let mine = JSON.parse(load('mine') || '{}');
+
+function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function save(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+function $(id) { return document.getElementById(id); }
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function hm(t) { const d = new Date(t); return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); }
+function mins(ms) { return Math.max(0, Math.floor(ms / 60000)); }
+
+async function post(data) {
+  const r = await fetch(GAS_URL, { method: 'POST', body: JSON.stringify(data) });
+  return r.json();
+}
+
+// ----- 学籍番号 -----
+function startApp() {
+  const v = $('sidInput').value.trim();
+  if (!v) { $('loginMsg').textContent = '学籍番号を入れてください'; return; }
+  sid = v; save('sid', sid);
+  showApp();
+}
+function changeId() { $('app').hidden = true; $('login').hidden = false; $('sidInput').value = sid; }
+function showApp() {
+  $('login').hidden = true; $('app').hidden = false;
+  $('who').textContent = sid;
+  signature = '';
+  refresh();
+}
+
+// ----- 演習の読み込み -----
+async function refresh() {
+  try {
+    const r = await fetch(GAS_URL + '?action=config');
+    const d = await r.json();
+    exercises = d.exercises || [];
+    const sig = JSON.stringify(exercises.map(e => [e.no, e.name, e.steps, e.startedAt]));
+    if (sig !== signature) { signature = sig; renderCards(); }
+    updateTimes();
+    $('netMsg').textContent = '';
+  } catch (e) {
+    $('netMsg').textContent = 'つながりません。少し待ってから再読み込みしてください。';
+  }
+}
+
+function checkKey(no, i) { return sid + '-' + no + '-' + i; }
+
+function renderCards() {
+  const box = $('exercises');
+  if (!exercises.length) { box.innerHTML = '<p class="card">演習はまだありません。</p>'; return; }
+  box.innerHTML = exercises.map(ex => `
+    <section class="card">
+      <h2>演習${ex.no}　${esc(ex.name)}</h2>
+      <div class="time" id="time-${ex.no}"></div>
+      <ul class="steps">
+        ${ex.steps.map((s, i) => `
+          <li>
+            <label><input type="checkbox" data-k="${checkKey(ex.no, i)}" ${checks[checkKey(ex.no, i)] ? 'checked' : ''}>${i + 1}. ${esc(s)}</label>
+            <button class="stuck" onclick="send(${ex.no}, '止まった', ${i + 1}, this)">ここで止まった</button>
+          </li>`).join('')}
+      </ul>
+      <button class="main" onclick="send(${ex.no}, 'できた', '', this)">できた</button>
+      <div class="status" id="st-${ex.no}"></div>
+    </section>`).join('');
+
+  box.querySelectorAll('input[type=checkbox]').forEach(cb => {
+    cb.addEventListener('change', () => { checks[cb.dataset.k] = cb.checked; save('checks', JSON.stringify(checks)); });
+  });
+  exercises.forEach(ex => showStatus(ex.no));
+}
+
+function updateTimes() {
+  const now = Date.now();
+  exercises.forEach(ex => {
+    const el = $('time-' + ex.no);
+    if (!el) return;
+    const parts = [];
+    if (ex.startedAt) {
+      const passed = mins(now - ex.startedAt);
+      if (ex.limit) {
+        const left = ex.limit - passed;
+        parts.push(left >= 0
+          ? `目安 ${ex.limit}分 ／ <b>${hm(ex.startedAt + ex.limit * 60000)}まで（あと${left}分）</b>`
+          : `目安 ${ex.limit}分 ／ <b class="over">${-left}分すぎています</b>`);
+      } else {
+        parts.push(`開始から ${passed}分`);
+      }
+      parts.push(ex.firstDoneAt
+        ? `最初の人ができてから <b>${mins(now - ex.firstDoneAt)}分</b>`
+        : 'まだ誰もできていません');
+    } else {
+      parts.push('まだ開始していません' + (ex.limit ? `（目安 ${ex.limit}分）` : ''));
+    }
+    el.innerHTML = parts.join('<br>');
+  });
+}
+
+// ----- 送信 -----
+async function send(no, status, step, btn) {
+  const el = $('st-' + no);
+  el.className = 'status'; el.textContent = '送信中…';
+  btn.disabled = true;
+  try {
+    const r = await post({ type: 'progress', id: sid, ex: no, status: status, step: step });
+    if (!r.ok) throw new Error(r.error);
+    mine[sid + '-' + no] = { status: status, step: step, t: Date.now() };
+    save('mine', JSON.stringify(mine));
+    showStatus(no);
+    refresh();
+  } catch (e) {
+    el.className = 'status err'; el.textContent = '送信できませんでした。もう一度押してください。';
+  }
+  btn.disabled = false;
+}
+
+function showStatus(no) {
+  const el = $('st-' + no);
+  if (!el) return;
+  const m = mine[sid + '-' + no];
+  const ex = exercises.find(e => e.no === no);
+  if (!m || (ex && ex.startedAt && m.t < ex.startedAt)) { el.textContent = ''; return; }
+  el.className = 'status sent';
+  el.textContent = m.status === 'できた'
+    ? `「できた」を送りました（${hm(m.t)}）`
+    : `「ステップ${m.step}で止まった」を送りました（${hm(m.t)}）。先生が来るまで待っていてください。`;
+}
+
+async function sendSurvey() {
+  const level = (document.querySelector('input[name=level]:checked') || {}).value;
+  if (!level) { $('svMsg').className = 'status err'; $('svMsg').textContent = 'わかったかどうかを選んでください'; return; }
+  $('svBtn').disabled = true;
+  $('svMsg').className = 'status'; $('svMsg').textContent = '送信中…';
+  try {
+    const r = await post({ type: 'survey', id: sid, level: level, comment: $('comment').value, reportDate: $('reportDate').value });
+    if (!r.ok) throw new Error(r.error);
+    $('svMsg').className = 'status sent'; $('svMsg').textContent = '送信しました。ありがとうございました。';
+  } catch (e) {
+    $('svMsg').className = 'status err'; $('svMsg').textContent = '送信できませんでした。もう一度押してください。';
+  }
+  $('svBtn').disabled = false;
+}
+
+setInterval(refresh, 15000);
+setInterval(updateTimes, 10000);
+if (sid) showApp();
+</script>
+</body>
+</html>

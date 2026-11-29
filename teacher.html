@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>演習チェック（先生用）</title>
+<style>
+  body { margin: 0; font-family: system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif; background: #f3f3f3; color: #222; line-height: 1.5; }
+  header { background: #fff; border-bottom: 1px solid #ddd; padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: 17px; margin: 0; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px; }
+  h2 { font-size: 17px; margin: 24px 0 8px; }
+  input, button { font: inherit; }
+  input { padding: 5px 8px; border: 1px solid #bbb; border-radius: 6px; }
+  button { border-radius: 6px; border: 1px solid #999; background: #fff; padding: 5px 12px; cursor: pointer; }
+  #msg { color: #c62828; }
+  #updated { color: #666; font-size: 13px; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .ex { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 14px; font-size: 14px; }
+  .ex h3 { font-size: 16px; margin: 0 0 6px; }
+  .nums { display: flex; gap: 14px; margin: 8px 0 6px; font-size: 15px; }
+  .nums b { font-size: 22px; }
+  .g { color: #2e7d32; } .o { color: #c46a00; }
+  .bar { height: 8px; background: #e6e6e6; border-radius: 4px; overflow: hidden; margin-bottom: 10px; }
+  .bar i { display: block; height: 100%; background: #2e7d32; }
+
+  .box { background: #fff; border: 1px solid #ddd; border-radius: 8px; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { border-bottom: 1px solid #eee; padding: 7px 10px; text-align: left; white-space: nowrap; }
+  th { background: #fafafa; position: sticky; top: 0; }
+  td.done { background: #e3f1e4; color: #1b5e20; }
+  td.stuck { background: #fdebd3; color: #8a4b00; font-weight: bold; }
+  td.wrap { white-space: normal; min-width: 240px; }
+  .empty { padding: 14px; color: #777; }
+  .levels { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 8px; font-size: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>演習チェック（先生用）</h1>
+  <div>
+    合言葉 <input type="password" id="keyInput" size="10">
+    <button onclick="setKey()">表示</button>
+    <span id="updated"></span> <span id="msg"></span>
+  </div>
+</header>
+
+<main>
+  <div id="summary" class="grid"></div>
+
+  <h2>止まっている人</h2>
+  <div class="box" id="stuckList"></div>
+
+  <h2>全員の進み具合</h2>
+  <div class="box" id="table"></div>
+
+  <h2>ふりかえり</h2>
+  <div class="levels" id="levels"></div>
+  <div class="box" id="surveys"></div>
+</main>
+
+<script>
+// ↓ 生徒画面と同じGASのURLを貼る
+const GAS_URL = 'ここにGASのURLを貼る';
+
+let key = load('tkey') || '';
+let data = null;
+
+function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function save(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+function $(id) { return document.getElementById(id); }
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function hm(t) { const d = new Date(t); return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); }
+function mins(ms) { return Math.max(0, Math.floor(ms / 60000)); }
+
+function setKey() { key = $('keyInput').value; save('tkey', key); refresh(); }
+
+async function refresh() {
+  if (!key) { $('msg').textContent = '合言葉を入れてください'; return; }
+  try {
+    const r = await fetch(GAS_URL + '?action=dashboard&key=' + encodeURIComponent(key));
+    const d = await r.json();
+    if (d.error) { $('msg').textContent = d.error; return; }
+    data = d;
+    $('msg').textContent = '';
+    $('updated').textContent = '更新 ' + new Date().toLocaleTimeString('ja-JP');
+    render();
+  } catch (e) {
+    $('msg').textContent = 'つながりません';
+  }
+}
+
+async function startEx(no) {
+  const e = data.exercises.find(x => x.no === no);
+  if (e.startedAt && !confirm('開始しなおすと、この演習のこれまでの記録は画面に出なくなります（シートには残ります）。よろしいですか？')) return;
+  await fetch(GAS_URL, { method: 'POST', body: JSON.stringify({ type: 'start', key: key, ex: no }) });
+  refresh();
+}
+
+function render() {
+  const exs = data.exercises;
+  const now = Date.now();
+
+  // 一人ひとりの、演習ごとの最新の状態
+  const latest = {};
+  const ids = new Set();
+  data.progress.forEach(([t, id, ex, status, step]) => {
+    id = String(id); ex = Number(ex);
+    ids.add(id);
+    const e = exs.find(x => x.no === ex);
+    if (e && e.startedAt && t < e.startedAt) return;
+    const k = id + '|' + ex;
+    if (!latest[k] || latest[k].t <= t) latest[k] = { t: t, id: id, ex: ex, status: status, step: Number(step) || '' };
+  });
+  data.surveys.forEach(r => ids.add(String(r[1])));
+  const idList = [...ids].sort();
+  const all = Object.values(latest);
+
+  // 演習ごとのまとめ
+  $('summary').innerHTML = exs.map(e => {
+    const ls = all.filter(l => l.ex === e.no);
+    const done = ls.filter(l => l.status === 'できた').length;
+    const stuck = ls.filter(l => l.status === '止まった').length;
+    let time;
+    if (e.startedAt) {
+      time = `開始 ${hm(e.startedAt)} ／ ${mins(now - e.startedAt)}分経過` + (e.limit ? `（目安 ${e.limit}分）` : '');
+    } else {
+      time = '未開始' + (e.limit ? `（目安 ${e.limit}分）` : '');
+    }
+    const first = e.firstDoneAt ? `最初のできたから ${mins(now - e.firstDoneAt)}分` : 'まだ誰もできていない';
+    const pct = idList.length ? Math.round(done / idList.length * 100) : 0;
+    return `
+      <div class="ex">
+        <h3>演習${e.no}　${esc(e.name)}</h3>
+        <div>${time}</div>
+        <div>${first}</div>
+        <div class="nums">
+          <span class="g">できた <b>${done}</b></span>
+          <span class="o">止まった <b>${stuck}</b></span>
+          <span>全体 <b>${idList.length}</b></span>
+        </div>
+        <div class="bar"><i style="width:${pct}%"></i></div>
+        <button onclick="startEx(${e.no})">${e.startedAt ? '開始しなおす' : '開始'}</button>
+      </div>`;
+  }).join('');
+
+  // 止まっている人（待っている時間が長い順）
+  const stuckOnes = all.filter(l => l.status === '止まった').sort((a, b) => a.t - b.t);
+  $('stuckList').innerHTML = stuckOnes.length ? `
+    <table>
+      <tr><th>学籍番号</th><th>演習</th><th>止まったところ</th><th>押してから</th></tr>
+      ${stuckOnes.map(l => {
+        const e = exs.find(x => x.no === l.ex) || { steps: [] };
+        return `<tr><td>${esc(l.id)}</td><td>演習${l.ex}</td><td>ステップ${l.step}　${esc(e.steps[l.step - 1] || '')}</td><td>${mins(now - l.t)}分</td></tr>`;
+      }).join('')}
+    </table>` : '<div class="empty">いません</div>';
+
+  // 全員の表
+  $('table').innerHTML = idList.length ? `
+    <table>
+      <tr><th>学籍番号</th>${exs.map(e => `<th>演習${e.no}</th>`).join('')}</tr>
+      ${idList.map(id => `<tr><td>${esc(id)}</td>${exs.map(e => {
+        const l = latest[id + '|' + e.no];
+        if (!l) return '<td></td>';
+        if (l.status === 'できた') return `<td class="done">できた ${hm(l.t)}</td>`;
+        return `<td class="stuck">ステップ${l.step}で止</td>`;
+      }).join('')}</tr>`).join('')}
+    </table>` : '<div class="empty">まだ記録がありません</div>';
+
+  // ふりかえり
+  const levels = ['よくわかった', 'だいたいわかった', '少しわからない', 'わからない'];
+  $('levels').innerHTML = levels.map(lv => `<span>${lv} <b>${data.surveys.filter(s => s[2] === lv).length}</b>人</span>`).join('');
+  const sv = data.surveys.slice().sort((a, b) => b[0] - a[0]);
+  $('surveys').innerHTML = sv.length ? `
+    <table>
+      <tr><th>時刻</th><th>学籍番号</th><th>理解度</th><th>感想</th><th>中間レポート予定</th></tr>
+      ${sv.map(s => `<tr><td>${hm(s[0])}</td><td>${esc(s[1])}</td><td>${esc(s[2])}</td><td class="wrap">${esc(s[3])}</td><td>${esc(s[4])}</td></tr>`).join('')}
+    </table>` : '<div class="empty">まだありません</div>';
+}
+
+$('keyInput').value = key;
+setInterval(refresh, 10000);
+refresh();
+</script>
+</body>
+</html>
