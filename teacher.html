@@ -3,42 +3,51 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>演習チェック（先生用）</title>
+<title>Python演習チェック（先生用）</title>
 <style>
   body { margin: 0; font-family: system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif; background: #f3f3f3; color: #222; line-height: 1.5; }
   header { background: #fff; border-bottom: 1px solid #ddd; padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 2; }
   header h1 { font-size: 17px; margin: 0; }
-  main { max-width: 1100px; margin: 0 auto; padding: 16px; }
-  h2 { font-size: 17px; margin: 24px 0 8px; }
+  main { max-width: 1200px; margin: 0 auto; padding: 16px; }
+  h2 { font-size: 17px; margin: 26px 0 8px; }
   input, button { font: inherit; }
   input { padding: 5px 8px; border: 1px solid #bbb; border-radius: 6px; }
   button { border-radius: 6px; border: 1px solid #999; background: #fff; padding: 5px 12px; cursor: pointer; }
   #msg { color: #c62828; }
   #updated { color: #666; font-size: 13px; }
+  code, pre { font-family: ui-monospace, Menlo, Consolas, monospace; }
 
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
   .ex { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 14px; font-size: 14px; }
+  .ex.running { border: 2px solid #2e7d32; }
   .ex h3 { font-size: 16px; margin: 0 0 6px; }
-  .nums { display: flex; gap: 14px; margin: 8px 0 6px; font-size: 15px; }
+  .nums { display: flex; gap: 14px; margin: 8px 0 6px; font-size: 14px; }
   .nums b { font-size: 22px; }
-  .g { color: #2e7d32; } .o { color: #c46a00; }
-  .bar { height: 8px; background: #e6e6e6; border-radius: 4px; overflow: hidden; margin-bottom: 10px; }
-  .bar i { display: block; height: 100%; background: #2e7d32; }
+  .g { color: #2e7d32; } .o { color: #c46a00; } .gr { color: #666; }
+  .bar { height: 8px; background: #e6e6e6; border-radius: 4px; overflow: hidden; margin-bottom: 8px; display: flex; }
+  .bar i { display: block; height: 100%; }
+  .bar .bd { background: #2e7d32; } .bar .bs { background: #f0a020; }
+  .hot { background: #fff1de; border-radius: 4px; padding: 4px 8px; margin-bottom: 8px; color: #8a4b00; }
+  .late { color: #c62828; font-weight: bold; }
 
   .box { background: #fff; border: 1px solid #ddd; border-radius: 8px; overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; font-size: 14px; }
-  th, td { border-bottom: 1px solid #eee; padding: 7px 10px; text-align: left; white-space: nowrap; }
-  th { background: #fafafa; position: sticky; top: 0; }
+  th, td { border-bottom: 1px solid #eee; padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: #fafafa; white-space: nowrap; }
+  td { white-space: nowrap; }
   td.done { background: #e3f1e4; color: #1b5e20; }
   td.stuck { background: #fdebd3; color: #8a4b00; font-weight: bold; }
-  td.wrap { white-space: normal; min-width: 240px; }
+  td.work { color: #555; }
+  td.wrap { white-space: normal; min-width: 260px; }
+  details summary { cursor: pointer; color: #555; }
+  pre.err { background: #1e1e1e; color: #ffb4a8; padding: 8px 10px; border-radius: 6px; margin: 6px 0 0; font-size: 13px; white-space: pre-wrap; max-width: 560px; }
   .empty { padding: 14px; color: #777; }
-  .levels { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 8px; font-size: 14px; }
+  .counts { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 8px; font-size: 14px; }
 </style>
 </head>
 <body>
 <header>
-  <h1>演習チェック（先生用）</h1>
+  <h1>Python演習チェック（先生用）</h1>
   <div>
     合言葉 <input type="password" id="keyInput" size="10">
     <button onclick="setKey()">表示</button>
@@ -49,19 +58,20 @@
 <main>
   <div id="summary" class="grid"></div>
 
-  <h2>止まっている人</h2>
+  <h2>止まっている人（待っている時間が長い順）</h2>
   <div class="box" id="stuckList"></div>
 
   <h2>全員の進み具合</h2>
   <div class="box" id="table"></div>
 
   <h2>ふりかえり</h2>
-  <div class="levels" id="levels"></div>
+  <div class="counts" id="levels"></div>
+  <div class="counts" id="hards"></div>
   <div class="box" id="surveys"></div>
 </main>
 
 <script>
-// ↓ 生徒画面と同じGASのURLを貼る
+// ↓ 生徒画面と同じGASのURLを貼る（/exec で終わるもの）
 const GAS_URL = 'https://script.google.com/macros/s/AKfycbzkN5ExCbwYAaI-QG-Ut7xykCjzv5ijysG9H3xh6exCDM3xx9ZLH3tSHw-R_3iYMggW5g/exec';
 
 let key = load('tkey') || '';
@@ -71,6 +81,7 @@ function load(k) { try { return localStorage.getItem(k); } catch (e) { return nu
 function save(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function fmt(s) { return esc(s).replace(/`([^`]+)`/g, '<code>$1</code>'); }
 function hm(t) { const d = new Date(t); return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); }
 function mins(ms) { return Math.max(0, Math.floor(ms / 60000)); }
 
@@ -105,77 +116,121 @@ function render() {
   // 一人ひとりの、演習ごとの最新の状態
   const latest = {};
   const ids = new Set();
-  data.progress.forEach(([t, id, ex, status, step]) => {
+  data.progress.forEach(([t, id, ex, status, step, memo]) => {
     id = String(id); ex = Number(ex);
     ids.add(id);
     const e = exs.find(x => x.no === ex);
     if (e && e.startedAt && t < e.startedAt) return;
     const k = id + '|' + ex;
-    if (!latest[k] || latest[k].t <= t) latest[k] = { t: t, id: id, ex: ex, status: status, step: Number(step) || '' };
+    if (!latest[k] || latest[k].t <= t) latest[k] = { t: t, id: id, ex: ex, status: String(status), step: Number(step) || '', memo: String(memo || '') };
   });
   data.surveys.forEach(r => ids.add(String(r[1])));
   const idList = [...ids].sort();
   const all = Object.values(latest);
+  const total = idList.length;
 
-  // 演習ごとのまとめ
+  // ----- 演習ごとのまとめ -----
   $('summary').innerHTML = exs.map(e => {
     const ls = all.filter(l => l.ex === e.no);
     const done = ls.filter(l => l.status === 'できた').length;
-    const stuck = ls.filter(l => l.status === '止まった').length;
+    const stuckLs = ls.filter(l => l.status === '止まった');
+    const stuck = stuckLs.length;
+
     let time;
     if (e.startedAt) {
-      time = `開始 ${hm(e.startedAt)} ／ ${mins(now - e.startedAt)}分経過` + (e.limit ? `（目安 ${e.limit}分）` : '');
+      const p = mins(now - e.startedAt);
+      const late = e.limit && p > e.limit;
+      time = `開始 ${hm(e.startedAt)} ／ <span class="${late ? 'late' : ''}">${p}分経過</span>` + (e.limit ? `（目安 ${e.limit}分）` : '');
     } else {
       time = '未開始' + (e.limit ? `（目安 ${e.limit}分）` : '');
     }
     const first = e.firstDoneAt ? `最初のできたから ${mins(now - e.firstDoneAt)}分` : 'まだ誰もできていない';
-    const pct = idList.length ? Math.round(done / idList.length * 100) : 0;
+
+    // 止まっている人が一番多いステップ
+    let hot = '';
+    if (stuck) {
+      const byStep = {};
+      stuckLs.forEach(l => { byStep[l.step] = (byStep[l.step] || 0) + 1; });
+      const [step, n] = Object.entries(byStep).sort((a, b) => b[1] - a[1])[0];
+      hot = `<div class="hot">止まりが多い：ステップ${step}（${n}人）<br>${fmt(e.steps[step - 1] || '')}</div>`;
+    }
+
+    const pd = total ? done / total * 100 : 0;
+    const ps = total ? stuck / total * 100 : 0;
     return `
-      <div class="ex">
+      <div class="ex ${e.startedAt ? 'running' : ''}">
         <h3>演習${e.no}　${esc(e.name)}</h3>
         <div>${time}</div>
         <div>${first}</div>
         <div class="nums">
           <span class="g">できた <b>${done}</b></span>
           <span class="o">止まった <b>${stuck}</b></span>
-          <span>全体 <b>${idList.length}</b></span>
+          <span class="gr">全体 <b>${total}</b></span>
         </div>
-        <div class="bar"><i style="width:${pct}%"></i></div>
+        <div class="bar"><i class="bd" style="width:${pd}%"></i><i class="bs" style="width:${ps}%"></i></div>
+        ${hot}
         <button onclick="startEx(${e.no})">${e.startedAt ? '開始しなおす' : '開始'}</button>
       </div>`;
   }).join('');
 
-  // 止まっている人（待っている時間が長い順）
+  // ----- 止まっている人 -----
   const stuckOnes = all.filter(l => l.status === '止まった').sort((a, b) => a.t - b.t);
   $('stuckList').innerHTML = stuckOnes.length ? `
     <table>
-      <tr><th>学籍番号</th><th>演習</th><th>止まったところ</th><th>押してから</th></tr>
+      <tr><th>学籍番号</th><th>演習</th><th>止まったところ</th><th>待ち時間</th><th>エラー・メモ</th></tr>
       ${stuckOnes.map(l => {
         const e = exs.find(x => x.no === l.ex) || { steps: [] };
-        return `<tr><td>${esc(l.id)}</td><td>演習${l.ex}</td><td>ステップ${l.step}　${esc(e.steps[l.step - 1] || '')}</td><td>${mins(now - l.t)}分</td></tr>`;
+        const w = mins(now - l.t);
+        const lastLine = l.memo.trim().split('\n').pop();
+        const memo = l.memo.trim()
+          ? `<details><summary>${esc(lastLine.slice(0, 60))}</summary><pre class="err">${esc(l.memo)}</pre></details>`
+          : '<span class="gr">なし</span>';
+        return `<tr>
+          <td>${esc(l.id)}</td>
+          <td>演習${l.ex}</td>
+          <td class="wrap">ステップ${l.step}　${fmt(e.steps[l.step - 1] || '')}</td>
+          <td class="${w >= 5 ? 'late' : ''}">${w}分</td>
+          <td class="wrap">${memo}</td>
+        </tr>`;
       }).join('')}
     </table>` : '<div class="empty">いません</div>';
 
-  // 全員の表
-  $('table').innerHTML = idList.length ? `
+  // ----- 全員の表 -----
+  $('table').innerHTML = total ? `
     <table>
-      <tr><th>学籍番号</th>${exs.map(e => `<th>演習${e.no}</th>`).join('')}</tr>
-      ${idList.map(id => `<tr><td>${esc(id)}</td>${exs.map(e => {
-        const l = latest[id + '|' + e.no];
-        if (!l) return '<td></td>';
-        if (l.status === 'できた') return `<td class="done">できた ${hm(l.t)}</td>`;
-        return `<td class="stuck">ステップ${l.step}で止</td>`;
-      }).join('')}</tr>`).join('')}
+      <tr><th>学籍番号</th>${exs.map(e => `<th>演習${e.no}</th>`).join('')}<th>できた数</th></tr>
+      ${idList.map(id => {
+        let n = 0;
+        const cells = exs.map(e => {
+          const l = latest[id + '|' + e.no];
+          if (!l) return '<td></td>';
+          if (l.status === 'できた') { n++; return `<td class="done">できた ${hm(l.t)}</td>`; }
+          if (l.status === '止まった') return `<td class="stuck" title="${esc(l.memo)}">ステップ${l.step}で止</td>`;
+          return '<td class="work">作業中</td>';
+        }).join('');
+        return `<tr><td>${esc(id)}</td>${cells}<td>${n} / ${exs.length}</td></tr>`;
+      }).join('')}
     </table>` : '<div class="empty">まだ記録がありません</div>';
 
-  // ふりかえり
-  const levels = ['よくわかった', 'だいたいわかった', '少しわからない', 'わからない'];
-  $('levels').innerHTML = levels.map(lv => `<span>${lv} <b>${data.surveys.filter(s => s[2] === lv).length}</b>人</span>`).join('');
+  // ----- ふりかえり -----
   const sv = data.surveys.slice().sort((a, b) => b[0] - a[0]);
+  const levels = ['よくわかった', 'だいたいわかった', '少しわからない', 'わからない'];
+  $('levels').innerHTML = '<b>理解度</b>' + levels.map(lv => `<span>${lv} <b>${sv.filter(s => s[2] === lv).length}</b>人</span>`).join('');
+
+  const hardCount = {};
+  sv.forEach(s => { if (s[3]) hardCount[s[3]] = (hardCount[s[3]] || 0) + 1; });
+  const hardList = Object.entries(hardCount).sort((a, b) => b[1] - a[1]);
+  $('hards').innerHTML = hardList.length
+    ? '<b>むずかしかった演習</b>' + hardList.map(([k, n]) => `<span>${esc(k)} <b>${n}</b>人</span>`).join('')
+    : '';
+
   $('surveys').innerHTML = sv.length ? `
     <table>
-      <tr><th>時刻</th><th>学籍番号</th><th>理解度</th><th>感想</th><th>中間レポート予定</th></tr>
-      ${sv.map(s => `<tr><td>${hm(s[0])}</td><td>${esc(s[1])}</td><td>${esc(s[2])}</td><td class="wrap">${esc(s[3])}</td><td>${esc(s[4])}</td></tr>`).join('')}
+      <tr><th>時刻</th><th>学籍番号</th><th>理解度</th><th>むずかしかった演習</th><th>感想</th><th>中間レポート予定</th></tr>
+      ${sv.map(s => `<tr>
+        <td>${hm(s[0])}</td><td>${esc(s[1])}</td><td>${esc(s[2])}</td><td>${esc(s[3])}</td>
+        <td class="wrap">${esc(s[4])}</td><td>${esc(s[5])}</td>
+      </tr>`).join('')}
     </table>` : '<div class="empty">まだありません</div>';
 }
 
